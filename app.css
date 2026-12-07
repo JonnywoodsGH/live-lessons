@@ -343,3 +343,87 @@ body.preview .s-opt, body.preview .conf button { cursor: default; }
 .fill-res .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
 .fill-res .chips span { font-size: .85rem; border: 1px solid var(--line); border-radius: 99px; padding: .1rem .55rem; background: #fff; }
 .fill-res .chips span.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+
+/* ---------------- SC checkpoint (js/checkpoint.js) ---------------- */
+.cp-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .35em; vertical-align: -.05em; }
+.cp-wall { display: flex; flex-direction: column; gap: .8rem; color: var(--ink); }
+.cp-top { display: flex; gap: 1rem; align-items: flex-start; }
+.cp-sc { flex: 1; min-width: 0; }
+.cp-sct { font: 600 1.35rem/1.25 var(--serif); margin: .2rem 0 .6rem; }
+.cp-bar { display: flex; gap: 2px; height: 12px; border-radius: 999px; overflow: hidden; background: #ece6dc; }
+.cp-bar span { display: block; height: 100%; }
+.cp-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin-top: .45rem; font-weight: 700; font-size: .9rem; }
+.cp-legend .muted { font-weight: 600; }
+.cp-compare { margin-top: .45rem; font-size: .9rem; }
+.cp-clock { text-align: center; flex: 0 0 auto; }
+.cp-n { font: 800 2.2rem/1 var(--mono); color: var(--ink); }
+.cp-n.warn { color: var(--accent); } .cp-n.over { color: var(--bad); }
+.cp-in { font-weight: 700; color: var(--ink-2); margin-top: .3rem; font-size: .9rem; }
+.cp-qr { flex: 0 0 auto; text-align: center; font-size: .7rem; color: var(--muted); }
+.cp-qr svg { display: block; width: 110px; height: 110px; background: #fff; border-radius: 8px; }
+.cp-body { min-height: 0; }
+.cp-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.cp-chips span { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: .25rem .8rem; font-weight: 600; }
+.cp-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; align-items: start; }
+.cp-colh { font-weight: 800; margin-bottom: .5rem; }
+.cp-card { background: #fff; border: 1px solid var(--line); border-left: 6px solid #c9c0b0; border-radius: 12px; padding: .6rem .75rem; margin-bottom: .55rem; cursor: pointer; box-shadow: var(--shadow); }
+.cp-card:hover { border-color: #cfc4b1; }
+.cp-card.R { border-left-color: #d64545; } .cp-card.A { border-left-color: #e8a317; } .cp-card.G { border-left-color: #1f9d55; }
+.cp-card.revisit { background: #fff4ee; outline: 2px dashed var(--bad); }
+.cp-card.good { background: var(--ok-soft); outline: 2px solid var(--ok); }
+.cp-who { font-weight: 800; display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+.cp-txt { margin-top: .3rem; line-height: 1.4; }
+.cp-tag { font-size: .72rem; font-weight: 700; padding: .05rem .5rem; border-radius: 999px; background: var(--blue-soft); }
+.cp-tag.rv { background: var(--bad-soft); color: var(--bad); } .cp-tag.gd { background: var(--ok-soft); color: var(--ok); }
+.cp-tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; border-top: 1px solid var(--line); padding-top: .7rem; }
+.cp-tools .btn { min-height: 38px; padding: .35rem .8rem; }
+.cp-wbl { font-size: .8rem; color: var(--muted); margin-left: .3rem; }
+.cp-wb { display: inline-flex; align-items: center; gap: .1rem; border: 1px solid var(--line); border-radius: 10px; padding: 0 .25rem; background: #fff; }
+.cp-wb .btn { min-height: 32px; padding: 0 .45rem; border: 0; }
+.cp-wb b { min-width: 1.4em; text-align: center; }
+.cp-focus { position: fixed; inset: 0; z-index: 60; background: rgba(29,51,80,.45); display: grid; place-items: center; padding: 1.5rem; }
+.cp-fbox { background: #fff; border-radius: 20px; padding: 1.6rem 1.8rem; width: min(900px, 100%); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.cp-ftxt { font: 500 clamp(1.4rem, 3vw, 2.3rem)/1.35 var(--serif); margin: 1rem 0; }
+/* compact copy in the teacher's side panel */
+.cp-wall.compact .cp-sct { font-size: 1.05rem; }
+.cp-wall.compact .cp-n { font-size: 1.5rem; }
+.cp-wall.compact .cp-cols { grid-template-columns: 1fr; gap: .3rem; }
+.cp-wall.compact .cp-card { padding: .45rem .6rem; font-size: .9rem; box-shadow: none; }
+.cp-wall.compact .cp-tools .btn { min-height: 34px; font-size: .85rem; }
+/* projector: the wall covers the slide (the stage is a 16:9 container, so sizes follow its width) */
+#cpw { z-index: 20; background: var(--bg); overflow: auto; padding: 2cqw 2.4cqw; pointer-events: auto; }
+#cpw .cp-wall { font-size: max(14px, 1.45cqw); gap: 1.2cqw; min-height: 100%; }
+#cpw .cp-sct { font-size: 2.6cqw; }
+#cpw .cp-n { font-size: 5cqw; }
+#cpw .cp-legend, #cpw .cp-in, #cpw .cp-compare { font-size: 1.3cqw; }
+#cpw .cp-bar { height: 1.2cqw; }
+#cpw .cp-qr svg { width: 9cqw; height: 9cqw; }
+#cpw .cp-body { flex: 1; }
+#cpw .cp-txt { font-size: 1.6cqw; }
+#cpw .cp-tools { position: sticky; bottom: 0; background: var(--bg); padding-bottom: .3cqw; }
+/* start dialog (teacher page) */
+.cp-setup { position: fixed; inset: 0; z-index: 70; background: rgba(29,51,80,.45); display: grid; place-items: center; padding: 1rem; }
+.cp-sbox { width: min(640px, 100%); max-height: 92vh; overflow: auto; }
+.cp-sclist label { display: flex; gap: .6rem; align-items: center; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; margin-top: .45rem; cursor: pointer; background: #fff; }
+.cp-sclist label:has(input[type=radio]:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.cp-sclist input[type=text] { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .6rem; min-width: 0; }
+.cp-seg { display: flex; gap: .3rem; flex-wrap: wrap; margin-top: .35rem; }
+.cp-setup .chk { display: flex; gap: .5rem; align-items: center; }
+/* student card */
+.cp-s { max-width: 640px; margin: 0 auto; }
+.cp-ssc { font: 600 1.25rem/1.3 var(--serif); padding: .7rem .9rem; background: var(--blue-soft); border-radius: 12px; }
+.cp-stime { font: 700 1rem var(--mono); }
+.cp-stime.warn { background: var(--bad-soft); color: var(--bad); }
+.cp-rag { display: grid; gap: .5rem; margin-top: .5rem; }
+.cp-rb { display: flex; gap: .8rem; align-items: center; text-align: left; min-height: 58px; padding: .55rem .9rem; border-radius: 14px; border: 1.5px solid var(--line); background: #fff; cursor: pointer; touch-action: manipulation; }
+.cp-rb i { width: 24px; height: 24px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
+.cp-rb small { display: block; color: var(--muted); font-size: .8rem; }
+.cp-rb.on { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); background: color-mix(in srgb, var(--c) 9%, #fff); }
+.cp-slab { font-weight: 700; display: block; }
+.cp-s textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; font-size: 1rem; resize: vertical; }
+.cp-schips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.cp-schips button { border: 1px solid var(--line); background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: .2rem .75rem; font-weight: 600; cursor: pointer; min-height: 34px; }
+.cp-sdisc { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); font-size: 2rem; font-weight: 800; }
+@media (max-width: 760px) { .cp-cols { grid-template-columns: 1fr; } .cp-top { flex-wrap: wrap; } .cp-qr { display: none; } }
+/* the wall has its own controls: the projector's pop-up bar would sit on top of them */
+body.cp-on .hud { display: none !important; }

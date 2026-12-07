@@ -8,10 +8,12 @@ import { isRight } from "./qtypes.js";
 import * as L from "./session.js";
 import QR from "./qr.js";
 import { AWAY_MIN } from "./away.js";
+import { curCp, cpRevealed, wallHtml, wireWall, paintCpClock, setWall } from "./checkpoint.js";
 
 const app = $("#app");
 let CODE = null, S = null, NOW = null, PRES = {}, VOTES = {}, LESSON = null, ROSTER = {}, AWAY = {}, offset = 0;
 let subs = [];
+let CPV = {}, CPF = {}, cpFocus = null, cpWasRevealed = null;
 const deck = { frame: null, lesson: null, ready: false, state: { n: 0, step: 0 }, want: null, expect: null, sync: false, numPending: false };
 
 const msg = (html) => { resetDeck(); app.innerHTML = `<div class="present-msg">${html}</div>`; };
@@ -25,10 +27,10 @@ else onUser((u) => {
 
 function follow(code) {
   subs.forEach((f) => f()); subs = [];
-  CODE = code; S = NOW = LESSON = null; PRES = {}; VOTES = {}; AWAY = {}; awayShown = 0;
+  CODE = code; S = NOW = LESSON = null; PRES = {}; VOTES = {}; AWAY = {}; awayShown = 0; CPV = {}; CPF = {}; cpFocus = null;
   if (!code) return msg("No live lesson running.<br><span class='small'>Start one on the teacher page — this window will follow it.</span>");
   resetDeck();
-  app.innerHTML = `<div class="stage" id="stage"><div id="deckLayer" class="fill hidden"></div><div id="other" class="fill"></div><div id="ov" class="fill" style="pointer-events:none"></div><div id="awayBoard" class="away-board hidden"></div></div>
+  app.innerHTML = `<div class="stage" id="stage"><div id="deckLayer" class="fill hidden"></div><div id="other" class="fill"></div><div id="ov" class="fill" style="pointer-events:none"></div><div id="cpw" class="fill hidden"></div><div id="awayBoard" class="away-board hidden"></div></div>
     <aside id="joinSide" class="join-side hidden" aria-label="Join the lesson"></aside>`;
   document.body.classList.remove("joining");
   subs.push(watch(`sessions/${code}`, async (v) => {
@@ -40,10 +42,17 @@ function follow(code) {
   subs.push(watch(`now/${code}`, (v) => { NOW = v; render(); }));
   subs.push(watch(`presence/${code}`, (v) => { PRES = v || {}; renderOverlay(); }));
   subs.push(watch(`votes/${code}`, (v) => { VOTES = v || {}; render(); schedulePublish(); }));
-  subs.push(watch("roster", (v) => { ROSTER = v || {}; schedulePublish(); }));
+  subs.push(watch("roster", (v) => { ROSTER = v || {}; schedulePublish(); paintWall(); }));
   subs.push(watch(`away/${code}`, (v) => { AWAY = v || {}; paintAway(); }));
+  subs.push(watch(`cpvotes/${code}`, (v) => { CPV = v || {}; paintWall(); }));
+  subs.push(watch(`cpflags/${code}`, (v) => { CPF = v || {}; paintWall(); }));
   subs.push(watch(".info/serverTimeOffset", (v) => (offset = +v || 0)));
-  const iv = setInterval(() => { if (S && CODE === code) { L.tick(code, S, PRES, offset); paintClock(); paintAway(); } }, 500);
+  const iv = setInterval(() => {
+    if (!S || CODE !== code) return;
+    L.tick(code, S, PRES, offset); paintClock(); paintAway();
+    const cp = curCp(S);
+    if (cp && S.cpWall) { paintCpClock(cp, offset); const rv = cpRevealed(cp, offset); if (rv !== cpWasRevealed) { cpWasRevealed = rv; paintWall(); } }
+  }, 500);
   subs.push(() => clearInterval(iv));
 }
 /* ---- "Left the lesson page" on the board: a count only, never names (teacher option) ---- */
@@ -94,6 +103,7 @@ function render() {
   }
   lastMode = mode;
   renderOverlay();
+  paintWall();
   hud();
 }
 
@@ -115,6 +125,26 @@ function standaloneHtml() {
     counts, showResults: !!S.results, reveal: S.reveal && S.reveal[vk], open,
     closed: !open && S.closed && S.closed[vk], answered: counts.total, joined,
   });
+}
+
+/* ---- SC checkpoint wall (K): covers the slide while it's on; the teacher clicks cards to go through them ---- */
+let wallWired = false;
+function paintWall() {
+  const el = $("#cpw"); if (!el) return;
+  const cp = curCp(S), on = !!(S && S.cpWall && cp && S.active);
+  el.classList.toggle("hidden", !on);
+  document.body.classList.toggle("cp-on", on);
+  if (!on) { el.innerHTML = ""; cpFocus = null; return; }
+  let qr = "";
+  try { qr = QR.svg(joinUrl(CODE), 150); } catch (e) { qr = ""; }
+  const parentCp = cp.parent && S.cps && S.cps[cp.parent] ? { id: cp.parent, ...S.cps[cp.parent] } : null;
+  el.innerHTML = wallHtml({ cp, votes: CPV[cp.id], flags: CPF[cp.id], roster: ROSTER, parentCp, parentVotes: parentCp ? CPV[parentCp.id] : null,
+    offset, joined: Object.keys(PRES).length, focus: cpFocus, qr });
+  cpWasRevealed = cpRevealed(cp, offset);
+  if (!wallWired) {
+    wallWired = true;
+    wireWall(el, { code: CODE, getS: () => S, setFocus: (u) => (cpFocus = u), redraw: paintWall, toast: (m) => console.warn(m) });
+  }
 }
 
 function renderOverlay() {
@@ -384,7 +414,7 @@ function attach(f) {
   };
   const NAV = { ArrowRight: "next", ArrowDown: "next", PageDown: "next", " ": "next", Enter: "next", n: "next", N: "next",
     ArrowLeft: "prev", ArrowUp: "prev", PageUp: "prev", Backspace: "prev", p: "prev", P: "prev",
-    j: "join", J: "join", f: "fullscreen", F: "fullscreen", s: "board", S: "board" };
+    j: "join", J: "join", f: "fullscreen", F: "fullscreen", s: "board", S: "board", k: "cpwall", K: "cpwall" };
   const Q_KEYS = { v: "vote", V: "vote", r: "results", R: "results", a: "reveal", A: "reveal" };
   const overlayOpen = () => !!w.document.querySelector(".ov.show") || !!(w.document.getElementById("blank") || {}).className;
   w.addEventListener("keydown", (e) => {
@@ -459,9 +489,11 @@ const act = {
   reveal: () => S && S.qs && LESSON && L.reveal(CODE, S, LESSON, PRES),
   join: () => S && L.toggleJoin(CODE, S),
   board: () => S && L.toggleBoard(CODE, S),
+  cpwall: () => { if (S && curCp(S)) setWallOn(!S.cpWall); },
   fullscreen: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {})),
 };
 L.bindKeys(act);
+function setWallOn(on) { setWall(CODE, on).catch((e) => console.warn(e)); }
 
 let hudEl = null, idleT = null;
 function hud() {
@@ -481,6 +513,7 @@ function hud() {
     <button class="btn ${S.results ? "on" : ""}" data-a="results">Results</button>
     <button class="btn ${revealed ? "on" : ""}" data-a="reveal">Answer</button>` : ""}
     ${S.points !== false ? `<button class="btn ${S.board ? "on" : ""}" data-a="board">Leaderboard</button>` : ""}
+    ${curCp(S) ? `<button class="btn ${S.cpWall ? "on" : ""}" data-a="cpwall">SC wall</button>` : ""}
     <button class="btn" data-a="fullscreen">⛶</button>`;
 }
 function wake() {

@@ -8,6 +8,7 @@ import { deckView } from "./deckview.js";
 import { startNotes, stopNotes, setNotesTitle, setSlide, setReview, notesButton, paintDock, toggleNotes, sendNotesAtEnd, endedNotesHtml, wireEnded } from "./notes.js";
 import { startAway, stopAway, awayText } from "./away.js";
 import { TYPE_NAME, letters, fillParts, blankMarks, splitFill } from "./qtypes.js";
+import { curCp, cpAcceptsAnswers, cpLeft, fmtLeft, RAG, scWords } from "./checkpoint.js";
 
 const app = $("#app");
 const CONF = [[1, "Guessing"], [2, "Not sure"], [3, "Fairly sure"], [4, "Certain"]];
@@ -245,6 +246,7 @@ function liveLeft() {
 setInterval(() => {
   const el = document.getElementById("tleft"), left = liveLeft();
   if (el && left != null) { el.textContent = "⏱ " + fmtSecs(left); el.classList.toggle("warn", left <= 5); }
+  cpTick();
 }, 500);
 
 /* ---------------- question rendering (live + self) ---------------- */
@@ -457,6 +459,8 @@ function render() {
     wireEnded();
     return;
   }
+  const cp = curCp(S);
+  if (cp && !PREVIEW && cpAcceptsAnswers(cp, offset)) { renderCp(cp); return; }
   if (S.board) {
     paint(`<div class="card stack"><div class="kicker">Leaderboard</div>${boardHtml(S.top)}${me ? `<p class="banner info">You: #${me.r} · ${me.p} points</p>` : ""}</div>`, false);
     return;
@@ -482,6 +486,82 @@ function render() {
   }
   const img = NOW && NOW.pos === S.pos ? NOW.img : null;
   paint(`${img ? `<img class="s-slide" src="${img}" alt="Slide ${S.pos + 1}">` : `<div class="card"><p class="muted">Waiting for the slide…</p></div>`}${foot}`, false);
+}
+
+/* ---------------- SC checkpoint ---------------- */
+// While a checkpoint is open it takes over the screen: rate yourself R / A / G against the success criterion and
+// (usually) write one sentence in your own words. Sent once; the wall on the projector shows everyone's.
+let cpW = { id: null, v: undefined, off: null }, cpPick = null, cpSending = false, cpAuto = false, cpShown = null;
+function watchMyCp(cp) {
+  if (cpW.id === cp.id) return;
+  if (cpW.off) cpW.off();
+  cpPick = null; cpSending = false; cpAuto = false;
+  cpW = { id: cp.id, v: undefined, off: watch(`cpvotes/${code}/${cp.id}/${user.uid}`, (v) => { cpW.v = v; render(); }, () => { cpW.v = null; }) };
+}
+function renderCp(cp) {
+  watchMyCp(cp);
+  cpShown = cp.id;
+  if (cpW.v) {
+    const k = RAG[cpW.v.g] || RAG.A;
+    paint(`<div class="card stack cp-s" style="text-align:center"><div class="cp-sdisc">✓</div><h2>Sent</h2>
+      <p>You chose <b style="color:${k.col}">${k.name}</b>. Look at the board — we'll go through everyone's together.</p>
+      <div class="cp-ssc">${esc(cp.sc)}</div></div>`, false);
+    return;
+  }
+  const f = document.getElementById("cpForm");
+  if (f && f.dataset.id === cp.id && mounted) { $("#hdr").innerHTML = header(); return; }
+  const withText = cp.mode !== "rag";
+  const words = withText ? scWords(cp.sc) : [];
+  paint(`<form class="card stack cp-s" id="cpForm" data-id="${esc(cp.id)}" autocomplete="off">
+    <div class="row"><div class="kicker">SC checkpoint${+cp.round > 1 ? " · re-vote" : ""}</div><span class="spacer"></span><span class="pill cp-stime" id="cptime"></span></div>
+    <div class="cp-ssc">${esc(cp.sc)}</div>
+    <div><b>How well can you do this now?</b><div class="cp-rag">${["R", "A", "G"].map((k) => `<button type="button" class="cp-rb ${cpPick === k ? "on" : ""}" data-g="${k}" style="--c:${RAG[k].col}"><i></i><span><b>${RAG[k].name}</b><small>${RAG[k].say}</small></span></button>`).join("")}</div></div>
+    ${withText ? `<label class="cp-slab" for="cpText">In your own words — use the words from the success criterion</label>
+      <textarea id="cpText" maxlength="400" rows="3" placeholder="I can … because …"></textarea>
+      ${words.length ? `<div class="cp-schips">${words.map((w) => `<button type="button" data-w="${esc(w)}">+ ${esc(w)}</button>`).join("")}</div>` : ""}` : ""}
+    <div class="row"><span class="small muted" id="cpMsg"></span><span class="spacer"></span><button class="btn accent" id="cpSend" type="submit" disabled>Send</button></div>
+  </form>`, false);
+  const form = $("#cpForm"), t = $("#cpText");
+  const ready = () => { $("#cpSend").disabled = cpSending || !cpPick || (withText && (!t || t.value.trim().length < 3)); };
+  form.querySelectorAll(".cp-rb").forEach((b) => (b.onclick = () => { cpPick = b.dataset.g; form.querySelectorAll(".cp-rb").forEach((x) => x.classList.toggle("on", x === b)); ready(); }));
+  if (t) t.oninput = ready;
+  form.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { t.value = (t.value && !/\s$/.test(t.value) ? t.value + " " : t.value) + b.dataset.w + " "; t.focus(); ready(); }));
+  form.onsubmit = (e) => { e.preventDefault(); sendCp(cp); };
+  cpTick();
+}
+async function sendCp(cp) {
+  if (cpSending || !cpPick || (cpW.v)) return;
+  const t = document.getElementById("cpText");
+  cpSending = true;
+  const btn = document.getElementById("cpSend"); if (btn) btn.disabled = true;
+  const payload = { g: cpPick, t: serverTimestamp() };
+  if (cp.mode !== "rag") payload.s = (t ? t.value : "").trim().slice(0, 400);
+  try {
+    await set(r(`cpvotes/${code}/${cp.id}/${user.uid}`), payload);
+  } catch (e) {
+    cpSending = false;
+    const m = document.getElementById("cpMsg");
+    if (m) m.textContent = /permission/i.test(e.message || e.code || "") ? "Time's up — show your answer on your whiteboard." : "Not sent — check the Wi-Fi and press Send again.";
+    if (btn) btn.disabled = false;
+  }
+}
+/** Every half second: the checkpoint countdown, auto-send at 0, and back to the slides once it has closed. */
+function cpTick() {
+  if (!S || S.mode === "self") return;
+  const cp = curCp(S);
+  const showing = cpShown && document.querySelector(".cp-s");
+  if (showing && !(cp && cp.id === cpShown && cpAcceptsAnswers(cp, offset))) { cpShown = null; render(); return; }
+  if (!cp || cp.id !== cpShown) return;
+  const el = document.getElementById("cptime"); if (!el) return;
+  const left = cpLeft(cp, offset);
+  el.textContent = left == null ? "" : left > 0 ? "⏱ " + fmtLeft(left) : "Time!";
+  el.classList.toggle("warn", left != null && left < 15000);
+  if (left != null && left <= 0 && !cpAuto && !cpW.v) {
+    cpAuto = true;
+    const t = document.getElementById("cpText");
+    if (cpPick && (cp.mode === "rag" || (t && t.value.trim().length >= 3))) sendCp(cp);
+    else { const m = document.getElementById("cpMsg"); if (m) m.textContent = "Time's up — send now, or show your whiteboard."; }
+  }
 }
 
 /* ---------------- student-paced ---------------- */
