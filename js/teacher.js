@@ -8,6 +8,7 @@ import * as L from "./session.js";
 import { uploadLesson, deleteLesson } from "./upload.js";
 import { rowsForSession, toCsv, download } from "./export.js";
 import { deckView } from "./deckview.js";
+import { curCp, startDialog, wallHtml, wireWall, paintCpClock, cpRevealed, setWall } from "./checkpoint.js";
 
 const app = $("#app");
 const CONF_SHORT = ["", "guess", "unsure", "fairly sure", "certain"];
@@ -17,6 +18,7 @@ const off = () => { subs.forEach((f) => f()); subs = []; };
 // live state
 let CODE = null, S = null, LESSON = null, PRES = {}, ROSTER = {}, VOTES = {}, PROG = {}, AWAY = {};
 let thumbs = {}, sessionSubs = [], selfCode = null;
+let CPV = {}, CPF = {}, cpFocusT = null, cpWasRevT = null;
 
 function centre(html) { app.innerHTML = `<div class="center"><div class="card stack">${html}</div></div>`; }
 
@@ -226,7 +228,14 @@ async function openSession(code) {
   sessionSubs.push(watch("roster", (v) => { ROSTER = v || {}; renderSide(); schedulePublish(); }));
   sessionSubs.push(watch(`votes/${code}`, (v) => { VOTES = v || {}; renderSide(); renderStage(); schedulePublish(); }));
   sessionSubs.push(watch(`away/${code}`, (v) => { AWAY = v || {}; renderAway(); }));
-  const iv = setInterval(() => { if (S && CODE === code) { L.tick(code, S, PRES, offset); updateClock(); renderAway(); } }, 1000);
+  sessionSubs.push(watch(`cpvotes/${code}`, (v) => { CPV = v || {}; renderSide(); }));
+  sessionSubs.push(watch(`cpflags/${code}`, (v) => { CPF = v || {}; renderSide(); }));
+  const iv = setInterval(() => {
+    if (!S || CODE !== code) return;
+    L.tick(code, S, PRES, offset); updateClock(); renderAway();
+    const cp = curCp(S);
+    if (cp) { paintCpClock(cp, offset); const rv = cpRevealed(cp, offset); if (rv !== cpWasRevT) { cpWasRevT = rv; renderSide(); } }
+  }, 1000);
   sessionSubs.push(() => clearInterval(iv));
   loadThumbs();
 }
@@ -242,6 +251,7 @@ function buildSessionView() {
       <a class="btn" href="present.html" target="ll_projector">Open projector view ↗</a>
       <button class="btn" id="joinBtn">Join screen <kbd>J</kbd></button>
       <button class="btn" id="boardBtn">Leaderboard <kbd>S</kbd></button>
+      <button class="btn" id="cpBtn">SC checkpoint <kbd>K</kbd></button>
       <button class="btn danger" id="endBtn">End lesson</button>
     </div>
     <div class="t-grid">
@@ -259,6 +269,7 @@ function buildSessionView() {
   $("#nextBtn").onclick = () => act.next();
   $("#joinBtn").onclick = () => act.join();
   $("#boardBtn").onclick = () => act.board();
+  $("#cpBtn").onclick = () => act.cpwall();
   $("#endBtn").onclick = async (e) => {
     if (!confirm("End the lesson for everyone?")) return;
     const btn = e.currentTarget, code = CODE, s = S;
@@ -285,6 +296,13 @@ const act = {
   reveal: () => S && S.qs && L.reveal(CODE, S, LESSON, PRES),
   join: () => S && L.toggleJoin(CODE, S),
   board: () => S && L.toggleBoard(CODE, S),
+  // K: start an SC checkpoint, or show / hide the wall of the current one on the projector
+  cpwall: () => {
+    if (!S || !LESSON || selfCode) return;
+    const cp = curCp(S);
+    if (cp && (cp.status !== "closed" || S.cpWall)) return setWall(CODE, !S.cpWall);
+    startDialog(CODE, S, LESSON, toast);
+  },
 };
 L.bindKeys({ ...act, next: () => !selfCode && act.next(), prev: () => !selfCode && act.prev() });
 
@@ -380,6 +398,20 @@ function updateClock() {
   el.textContent = left == null ? "" : `⏱ ${fmtSecs(left)}`;
 }
 
+/** SC checkpoint card in the side panel: a start button, or a compact copy of the projector wall. */
+function cpPanel() {
+  const cp = curCp(S);
+  if (!cp || (cp.status === "closed" && !S.cpWall)) {
+    return `<div class="card stack"><div class="row"><div class="kicker">SC checkpoint</div><span class="spacer"></span><button class="btn accent small" id="cpStart">Start <kbd>K</kbd></button></div>
+      <p class="small muted" style="margin:0">Students rate themselves R / A / G against a success criterion and write one sentence; then go through the wall together.</p></div>`;
+  }
+  const parentCp = cp.parent && S.cps && S.cps[cp.parent] ? { id: cp.parent, ...S.cps[cp.parent] } : null;
+  return `<div class="card stack"><div class="row"><div class="kicker">SC checkpoint</div><span class="spacer"></span>
+      <button class="btn small ${S.cpWall ? "on" : ""}" id="cpWallBtn">${S.cpWall ? "On the projector" : "Show on projector"} <kbd>K</kbd></button></div>
+    <div id="cpSide">${wallHtml({ cp, votes: CPV[cp.id], flags: CPF[cp.id], roster: ROSTER, parentCp, parentVotes: parentCp ? CPV[parentCp.id] : null,
+      offset, joined: Object.keys(PRES).length, focus: cpFocusT, compact: true })}</div></div>`;
+}
+
 /** Results for the current question set — shared by the live panel. */
 function questionPanel() {
   const qs = S.qs, here = Object.keys(PRES);
@@ -455,7 +487,7 @@ function questionPanel() {
 function renderSide() {
   const el = $("#side"); if (!el || !S || !LESSON) return;
   const here = Object.keys(PRES);
-  let html = "";
+  let html = cpPanel();
   if (S.qs) html += questionPanel();
   else {
     const next = LESSON.order.slice(S.pos + 1).findIndex((x) => L.qsOf(LESSON, x));
@@ -476,6 +508,10 @@ function renderSide() {
       <button class="btn" id="expNow">Export this session (CSV)</button></div>`;
   el.innerHTML = html;
   const b = (id, f) => { const x = $("#" + id); if (x) x.onclick = f; };
+  const cpEl = $("#cpSide");
+  if (cpEl) wireWall(cpEl, { code: CODE, getS: () => S, setFocus: (u) => (cpFocusT = u), redraw: renderSide, toast });
+  b("cpStart", () => startDialog(CODE, S, LESSON, toast));
+  b("cpWallBtn", () => setWall(CODE, !S.cpWall));
   b("voteBtn", act.vote); b("resBtn", act.results); b("revBtn", act.reveal);
   b("againBtn", () => L.reAsk(CODE, S, LESSON)); b("boardBtn2", act.board);
   b("expNow", async () => { const s = await read(`sessions/${CODE}`); exportSessions([s], `${s.sessionId}.csv`); });

@@ -11,7 +11,7 @@ const ACTIVITY = {
 
 const COLS = ["response_id", "timestamp", "session_id", "mode", "join_code", "date", "class", "lesson_id", "item_id", "question_type",
   "round", "student_name", "student_email", "answer", "correct", "misconception_id", "confidence", "time_taken_s", "points",
-  "activity", "afl_strategy", "time_away_s"];
+  "activity", "afl_strategy", "time_away_s", "sc_text", "rag", "sentence", "teacher_flag"];
 
 const csvCell = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const iso = (ms) => (ms ? new Date(ms).toISOString() : "");
@@ -59,6 +59,32 @@ export async function rowsForSession(s, roster, lessonCache = {}) {
       });
     });
   });
+  // SC checkpoints (live lessons): one row per student per checkpoint round
+  if (s.mode !== "self" && s.cps) {
+    const cpv = (await read(`cpvotes/${s.code}`).catch(() => null)) || {};
+    const cpf = (await read(`cpflags/${s.code}`).catch(() => null)) || {};
+    Object.keys(s.cps).sort().forEach((id) => {
+      const cp = s.cps[id] || {};
+      Object.entries(cpv[id] || {}).forEach(([uid, v]) => {
+        const who = roster[uid] || {};
+        const secs = v && cp.openedAt && v.t ? Math.max(0, Math.round((v.t - cp.openedAt) / 1000)) : "";
+        rows.push({
+          response_id: `${s.sessionId}-${id}-${uid}`, timestamp: iso(v.t), session_id: s.sessionId, mode: s.mode || "live",
+          join_code: s.code, date: dateOnly(s.startedAt), class: s.cls, lesson_id: s.lessonId, item_id: `${s.lessonId}-${id}`,
+          question_type: "sc checkpoint", round: +cp.round || 1, student_name: who.n || "", student_email: who.e || "",
+          answer: v.s ? `${v.g}: ${v.s}` : v.g || "", correct: "", misconception_id: "", confidence: "", time_taken_s: secs, points: "",
+          activity: "SC checkpoint", afl_strategy: "SC checkpoint", time_away_s: (away[uid] && +away[uid].w) || 0,
+          sc_text: cp.sc || "", rag: v.g || "", sentence: v.s || "", teacher_flag: ((cpf[id] || {})[uid]) || "",
+        });
+      });
+      const wb = cp.wb || {};
+      ["R", "A", "G"].forEach((k) => { for (let i = 0; i < (+wb[k] || 0); i++) rows.push({
+        response_id: `${s.sessionId}-${id}-wb${k}${i + 1}`, session_id: s.sessionId, mode: s.mode || "live", join_code: s.code,
+        date: dateOnly(s.startedAt), class: s.cls, lesson_id: s.lessonId, item_id: `${s.lessonId}-${id}`, question_type: "sc checkpoint",
+        round: +cp.round || 1, student_name: "(whiteboard)", answer: k, activity: "SC checkpoint", afl_strategy: "SC checkpoint",
+        sc_text: cp.sc || "", rag: k }); });
+    });
+  }
   return rows;
 }
 

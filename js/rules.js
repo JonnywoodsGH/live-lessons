@@ -57,6 +57,28 @@ export function buildRules(teacherEmails, schoolDomain) {
           },
         },
       },
+      // SC checkpoint answers: each student writes their own, once, only while that checkpoint is the current one,
+      // still open and within its timer (+20 s grace). Only the teacher reads them (the wall); students read their own.
+      cpvotes: {
+        $code: {
+          ".read": T, ".write": T,
+          $cp: {
+            $uid: {
+              ".read": "auth != null && auth.uid == $uid",
+              ".write": `${S} && auth.uid == $uid && ${active} && ${live} && !data.exists() && ${sess("cpNow")}.val() == $cp && ` +
+                `${sess("cps")}.child($cp).child('status').val() == 'open' && ` +
+                `now <= ${sess("cps")}.child($cp).child('openedAt').val() + (${sess("cps")}.child($cp).child('dur').val() + ${sess("cps")}.child($cp).child('ext').val()) * 1000 + 20000`,
+              ".validate": "newData.hasChildren(['g', 't'])",
+              g: { ".validate": "newData.isString() && newData.val().matches(/^[RAG]$/)" },
+              s: { ".validate": "newData.isString() && newData.val().length <= 400" },
+              t: { ".validate": "newData.val() == now" },
+              $other: { ".validate": false },
+            },
+          },
+        },
+      },
+      // the teacher's Revisit / Good example marks on checkpoint sentences: teacher only
+      cpflags: { ".read": T, ".write": T },
       progress: {
         $code: {
           ".read": T, ".write": T,
